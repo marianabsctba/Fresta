@@ -168,19 +168,21 @@ func (s *Servidor) rotas() http.Handler {
 	web, _ := fs.Sub(arquivosWeb, "web")
 	estaticos := http.FileServerFS(web)
 
-	// /p/<token> e /c/<token> gravam o cookie e levam à página do computador ou do celular.
+	// /p/<token> e /c/<token> gravam o cookie e servem a página do computador ou do celular.
 	entrar := func(destino string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.PathValue("token") != s.Token {
 				http.Error(w, "endereço inválido: confira o que o terminal mostrou", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookie, Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
-			http.Redirect(w, r, destino, http.StatusSeeOther)
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 30 * 24 * 3600})
+			// Serve a página direto, sem redirecionar: o Safari às vezes perde o cookie no redirecionamento.
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeFileFS(w, r, web, destino)
 		}
 	}
-	mux.HandleFunc("GET /p/{token}", entrar("/"))
-	mux.HandleFunc("GET /c/{token}", entrar("/celular.html"))
+	mux.HandleFunc("GET /p/{token}", entrar("pc.html"))
+	mux.HandleFunc("GET /c/{token}", entrar("celular.html"))
 
 	protegido := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
