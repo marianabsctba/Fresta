@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panthera Fresta · painel de calibração</title>
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<header>
+  <img src="/pantera.webp" alt="">
+  <h1>Panthera Fresta</h1>
+  <span class="sub">painel de calibração</span>
+  <span id="chip-celular" class="chip">celular desconectado</span>
+</header>
+
+<main>
+  <div>
+    <section class="conexao">
+      <h2>Celular receptor</h2>
+      <div>No celular, na mesma rede Wi-Fi, abra:</div>
+      <div id="urls"></div>
+      <p class="dica">O navegador vai avisar que o certificado não é confiável (ele é gerado aqui, só para liberar microfone e câmera). Aceite, toque em <b>Ativar</b> e deixe a página aberta: o celular grava sozinho a cada rodada.</p>
+    </section>
+
+    <section style="margin-top: 24px">
+      <h2>Rodada</h2>
+      <label>Canal</label>
+      <div class="segmentos" id="canais">
+        <button data-canal="som" class="ativo">Som</button>
+        <button data-canal="tela">Tela</button>
+      </div>
+
+      <label for="modo">Modo</label>
+      <select id="modo"></select>
+
+      <div class="linha">
+        <div>
+          <label for="distancia">Distância (m)</label>
+          <input id="distancia" type="number" min="0.1" step="0.05" value="1">
+        </div>
+        <div>
+          <label for="repeticoes">Repetições</label>
+          <input id="repeticoes" type="number" min="1" max="100" value="5">
+        </div>
+      </div>
+
+      <div data-so="som">
+        <label for="ambiente">Ambiente</label>
+        <select id="ambiente">
+          <option value="silencioso">silencioso (35 dB)</option>
+          <option value="escritório" selected>escritório (50 dB)</option>
+          <option value="datacenter">datacenter (72 dB)</option>
+        </select>
+        <div class="linha">
+          <div>
+            <label for="nivel">Nível a 1 m (dB SPL)</label>
+            <input id="nivel" type="number" min="30" max="110" value="65">
+          </div>
+          <div>
+            <label for="alto">Alto-falante</label>
+            <select id="alto">
+              <option value="notebook">notebook</option>
+              <option value="monitor">monitor com caixa</option>
+            </select>
+          </div>
+        </div>
+        <p class="dica">Meça o nível com um app de decibelímetro a 1 m do alto-falante, tocando uma rodada.</p>
+      </div>
+
+      <div data-so="tela" hidden>
+        <div class="linha">
+          <div>
+            <label for="angulo">Ângulo (graus)</label>
+            <input id="angulo" type="number" min="0" max="80" value="0">
+          </div>
+          <div>
+            <label for="lux">Luz na tela (lux)</label>
+            <input id="lux" type="number" min="0" value="300">
+          </div>
+        </div>
+        <div class="linha">
+          <div>
+            <label for="polegadas">Monitor (pol.)</label>
+            <input id="polegadas" type="number" min="10" max="100" value="24">
+          </div>
+          <div>
+            <label for="compressao">Compressão suposta</label>
+            <select id="compressao">
+              <option value="0">sem perda</option>
+              <option value="1" selected>leve</option>
+              <option value="2">média</option>
+              <option value="4">forte</option>
+            </select>
+          </div>
+        </div>
+        <label><input id="filtro" type="checkbox">Película de privacidade na tela</label>
+        <p class="dica">A transmissão abre em tela cheia neste monitor. Aponte o celular para ela; ele espera achar os quatro quadrados magenta antes de começar.</p>
+      </div>
+
+      <label for="nota">Nota (opcional)</label>
+      <input id="nota" type="text" placeholder="ex.: celular no tripé, luz do teto acesa">
+
+      <button id="medir" class="principal">Medir</button>
+    </section>
+  </div>
+
+  <div class="direita">
+    <section>
+      <h2>Agora</h2>
+      <div id="status">Pronto.</div>
+    </section>
+
+    <section>
+      <h2>Real x previsto</h2>
+      <div class="grafico-caixa">
+        <svg id="grafico" width="420" height="380" role="img" aria-label="Erro real contra erro previsto por rodada"></svg>
+        <div class="legenda">
+          <div><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="var(--som)"/></svg>som</div>
+          <div><svg width="14" height="14"><rect x="2" y="2" width="10" height="10" fill="var(--tela)"/></svg>tela</div>
+          <div><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--suave)" stroke-width="1.5"/></svg>vazado: não decodificou</div>
+          <div><svg width="14" height="14"><line x1="1" y1="13" x2="13" y2="1" stroke="var(--fraco)" stroke-dasharray="3 3"/></svg>real = previsto</div>
+          <p class="dica">Erro antes da correção: de símbolo no som, de byte na tela. Previsto: média de 10 simulações na mesma condição. Ponto acima da diagonal: o mundo real foi pior que a simulação.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="topo-tabela">
+        <h2>Rodadas</h2>
+        <a href="/api/ensaios.csv">Exportar CSV</a>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Quando</th><th>Canal</th><th>Condição</th><th>Real</th><th class="num">Erro real</th><th class="num">Previsto</th><th class="num">Erro previsto</th><th>Detalhe</th><th></th></tr>
+        </thead>
+        <tbody id="linhas"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<div class="assinatura">Powered by<b>Mariana BS</b></div>
+
+<div id="dica-grafico"></div>
+
+<div id="palco">
+  <canvas></canvas>
+  <div class="legenda-palco">Esc cancela</div>
+</div>
+
+<script src="/pc.js"></script>
+</body>
+</html>

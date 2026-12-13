@@ -1,4 +1,4 @@
-# Fresta
+# Panthera Fresta
 
 Bancada de pesquisa sobre exfiltração de dados por canais físicos em redes isoladas (*air-gap*),
 do ponto de vista da defesa. Os canais de ataque entram como **sondas mínimas de medição**; o
@@ -65,10 +65,36 @@ fresta detectar -entrada gravacao.wav
 fresta simular -entrada sinal.wav -distancia 2 -ambiente escritorio -saida simulado.wav
 ```
 
+## Calibração com aparelhos reais
+
+`fresta painel` abre um painel local no navegador. O computador transmite (som pelo alto-falante
+ou tela em tela cheia) e o celular, com uma página aberta pela rede Wi-Fi, é o receptor: grava
+sozinho a cada rodada, sem upload manual.
+
+```
+fresta painel                  # painel em http://127.0.0.1:8746/p/<código>
+```
+
+1. O terminal mostra o endereço do computador e o do celular (HTTPS na porta 8747). No celular,
+   aceite o aviso do certificado (gerado na hora, só para liberar microfone e câmera) e toque
+   em **Ativar**. Na primeira vez, o Windows pergunta se libera a porta na rede privada.
+2. No painel, escolha canal, modo e condição (distância, ambiente e nível medido a 1 m no som;
+   ângulo, luz, película e tamanho do monitor na tela) e o número de repetições.
+3. **Som**: o celular começa a gravar, o computador toca o sinal, o celular envia o áudio.
+   **Tela**: a transmissão abre em tela cheia com quatro marcadores magenta; o celular acha os
+   marcadores, corrige a perspectiva no próprio aparelho e envia só a área da tela (192 x 108).
+4. Cada rodada é decodificada e comparada com 10 simulações na mesma condição. O painel mostra
+   o erro medido contra o previsto e exporta CSV. Capturas e resultados ficam em `calibracao/`
+   (fora do git).
+
+A página de transmissão reproduz o transmissor da simulação pixel a pixel (inclusive o
+pontilhado de 8 bits do monitor), conferido contra o Go. Se o computador perder quadros na
+transmissão, a rodada fica marcada.
+
 ## Limites
 
 - Os números da bancada vêm de um modelo. Servem para comparar controles entre si; os valores
-  absolutos precisam ser calibrados com gravações reais (próximo passo).
+  absolutos precisam ser calibrados com aparelhos reais (`fresta painel`).
 - Os sons legítimos são sintéticos. O detector precisa ser revalidado com áudio real de escritório.
 - Na tela, a câmera é suposta já apontada e recortada (o registro geométrico é problema resolvido,
   como no Panthera Sussurro). A compressão de vídeo é um modelo simples. Os conteúdos legítimos
@@ -81,4 +107,8 @@ fresta simular -entrada sinal.wav -distancia 2 -ambiente escritorio -saida simul
 
 3. LEDs de teclado e de status.
 4. Canais de hardware (carga de CPU, ventoinha, ruído elétrico, vibração).
-5. Calibração com gravações reais e capítulo de resultados.
+5. Rodadas de calibração e capítulo de resultados.
+
+---
+
+Powered by **Mariana BS**. A fonte da assinatura (Mr De Haviland) é distribuída sob a SIL Open Font License, em `internal/painel/web/fontes/`.

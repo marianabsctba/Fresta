@@ -109,6 +109,7 @@ func (r *Renderizador) Quadro(m int) []float32 {
 	if r.tx != nil {
 		r.tx.Aplicar(m-r.n0, q)
 	}
+	QuantizarMonitor(q)
 	r.cache[m] = q
 	return q
 }

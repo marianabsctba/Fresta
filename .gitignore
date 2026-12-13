@@ -2,3 +2,4 @@ fresta.exe
 *.test.exe
 resultados/
 *.wav
+/calibracao/

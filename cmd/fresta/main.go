@@ -15,10 +15,11 @@ import (
 	"fresta/internal/bancada"
 	"fresta/internal/defesa"
 	"fresta/internal/dsp"
+	"fresta/internal/painel"
 	"fresta/internal/sala"
 )
 
-const ajuda = `Fresta: bancada de canais físicos de exfiltração, do ponto de vista da defesa.
+const ajuda = `Panthera Fresta: bancada de canais físicos de exfiltração, do ponto de vista da defesa.
 
 Uso:
   fresta bancada  [-n 10] [-canal acustico|optico|todos] [-saida resultados] [-so experimentos] [-sem-detector]
@@ -26,6 +27,10 @@ Uso:
   fresta receber  -entrada gravacao.wav [-saida carga.bin]
   fresta detectar -entrada gravacao.wav
   fresta simular  -entrada sinal.wav -saida gravacao.wav [-distancia 1] [-ambiente escritorio] [controles]
+  fresta painel   [-porta 8746] [-dados calibracao]
+
+painel abre a calibração com aparelhos reais: o computador transmite e o celular, pela rede
+local, grava sozinho cada rodada; o painel compara o resultado com a simulação.
 
 gerar e receber servem para validar a simulação com aparelhos reais: toque o WAV gerado num
 computador e grave com outro aparelho. A carga é transmitida às claras, sem disfarce.
@@ -48,6 +53,8 @@ func main() {
 		err = cmdDetectar(os.Args[2:])
 	case "simular":
 		err = cmdSimular(os.Args[2:])
+	case "painel":
+		err = cmdPainel(os.Args[2:])
 	default:
 		fmt.Print(ajuda)
 		os.Exit(2)
@@ -264,4 +271,25 @@ func cmdSimular(args []string) error {
 		}
 	}
 	return dsp.EscreverWAV(*saida, y, taxa)
+}
+
+func cmdPainel(args []string) error {
+	fs := flag.NewFlagSet("painel", flag.ExitOnError)
+	porta := fs.Int("porta", 8746, "porta do painel no computador (o celular usa a seguinte)")
+	dados := fs.String("dados", "calibracao", "pasta das rodadas e capturas")
+	fs.Parse(args)
+	s, err := painel.Novo(*dados)
+	if err != nil {
+		return err
+	}
+	ips := painel.IPsLocais()
+	for _, ip := range ips {
+		s.Enderecos = append(s.Enderecos, fmt.Sprintf("https://%s:%d/c/%s", ip, *porta+1, s.Token))
+	}
+	fmt.Printf("Painel no computador: http://127.0.0.1:%d/p/%s\n", *porta, s.Token)
+	for _, u := range s.Enderecos {
+		fmt.Printf("No celular (mesma rede): %s\n", u)
+	}
+	fmt.Println("Ctrl+C encerra.")
+	return s.Servir(*porta, ips)
 }

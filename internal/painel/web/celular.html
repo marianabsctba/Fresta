@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panthera Fresta · receptor</title>
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body class="celular">
+<header>
+  <img src="/pantera.webp" alt="">
+  <h1>Panthera Fresta</h1>
+  <span class="sub">receptor</span>
+  <span id="chip-painel" class="chip">sem painel</span>
+</header>
+<main>
+  <section>
+    <div id="fase">Toque em Ativar.</div>
+    <div id="detalhe" class="dica">Este aparelho grava sozinho quando o painel começar uma rodada. Mantenha a página aberta e a tela ligada.</div>
+    <button id="ativar" class="principal grande">Ativar microfone e câmera</button>
+  </section>
+  <section>
+    <div class="visor">
+      <video id="video" playsinline muted></video>
+      <canvas id="sobre"></canvas>
+    </div>
+    <p id="marcadores" class="dica">Câmera desligada.</p>
+  </section>
+  <section>
+    <h2>Última rodada</h2>
+    <div id="ultima" class="dica">Nenhuma ainda.</div>
+  </section>
+</main>
+<div class="assinatura">Powered by<b>Mariana BS</b></div>
+
+<script src="/celular.js"></script>
+</body>
+</html>
