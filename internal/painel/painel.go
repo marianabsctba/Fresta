@@ -386,6 +386,9 @@ func (s *Servidor) processar(reg Registro, corpo []byte, q map[string][]string) 
 			fps = float64(n-1) / (qs[n-1].T - qs[0].T)
 		}
 		det := fmt.Sprintf("%d quadros a %.1f quadros/s, exposição %.1f ms", len(qs), fps, 1000*reg.Exposicao)
+		if sm := int(val("semMarcador")); sm > 0 {
+			det += fmt.Sprintf("; %d quadros sem os marcadores confirmados (celular mexeu ou perdeu a tela)", sm)
+		}
 		if reg.Perdidos > 0 {
 			det += fmt.Sprintf("; ATENÇÃO: o computador perdeu %d quadros da transmissão", reg.Perdidos)
 		}

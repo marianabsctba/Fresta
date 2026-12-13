@@ -104,19 +104,24 @@ $("#ativar").addEventListener("click", async () => {
 const tela = document.createElement("canvas");
 const tctx = tela.getContext("2d", { willReadFrequently: true });
 
+let cantos = null; // posição aceita dos quatro marcadores, em pixels da imagem reduzida
+let semMarcador = 0; // quadros gravados sem confirmação dos marcadores
+
+// O tempo de cada quadro vem do relógio da página: o Safari deixa mediaTime parado em câmera ao vivo.
 function iniciarQuadros() {
   const porQuadro = (agora, meta) => {
-    processar(meta && meta.mediaTime !== undefined ? meta.mediaTime : video.currentTime);
+    const ms = meta && meta.captureTime ? meta.captureTime : meta && meta.expectedDisplayTime ? meta.expectedDisplayTime : agora;
+    processar(ms / 1000);
     agendar();
   };
   let ultimoTempo = -1;
   const agendar = () => {
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(porQuadro);
     else
-      requestAnimationFrame(() => {
+      requestAnimationFrame((agora) => {
         if (video.currentTime !== ultimoTempo) {
           ultimoTempo = video.currentTime;
-          processar(video.currentTime);
+          processar(agora / 1000);
         }
         agendar();
       });
@@ -132,18 +137,32 @@ function processar(t) {
   if (tela.width !== W || tela.height !== H) {
     tela.width = W;
     tela.height = H;
+    cantos = null;
   }
   tctx.drawImage(video, 0, 0, W, H);
   const img = tctx.getImageData(0, 0, W, H);
-  const achados = acharMarcadores(img);
-  if (achados) {
-    homografia = homografiaDe(MARCADORES, achados);
-    travado = homografia ? travado + 1 : 0;
-  } else {
-    travado = 0;
+  const achados = acharMarcadores(img, quadros ? cantos : null);
+  // Durante a gravação, só aceita marcadores perto da posição anterior: um falso positivo
+  // (reflexo, algo rosa na sala) não pode jogar a homografia para outro lugar.
+  const limite = Math.max(12, 0.04 * W);
+  const perto = achados && cantos && achados.every((p, i) => Math.hypot(p[0] - cantos[i][0], p[1] - cantos[i][1]) < limite);
+  let aceito = false;
+  if (achados && (perto || !quadros)) {
+    const h = homografiaDe(MARCADORES, achados);
+    if (h) {
+      // Sem gravar, a posição só firma depois de alguns quadros parecidos.
+      travado = perto ? travado + 1 : 1;
+      cantos = achados;
+      homografia = h;
+      aceito = true;
+    }
   }
-  desenharSobre(achados, W, H);
-  if (quadros && homografia) quadros.push({ t, pix: endireitar(img, homografia) });
+  if (!aceito && !quadros) travado = 0;
+  desenharSobre(aceito ? achados : null, W, H);
+  if (quadros && homografia) {
+    if (!aceito) semMarcador++;
+    quadros.push({ t, pix: endireitar(img, homografia) });
+  }
 }
 
 function magenta(r, g, b) {
@@ -151,28 +170,75 @@ function magenta(r, g, b) {
   return r > 110 && b > 100 && g < 0.6 * mn && mn - g > 50;
 }
 
-function acharMarcadores(img) {
+// acharMarcadores separa as manchas magenta (componentes conexos) e escolhe as quatro que formam a tela.
+// e confere a forma: uma em cada canto, tamanhos parecidos, quadrilátero convexo e grande.
+function acharMarcadores(img, ref) {
   const { data, width: W, height: H } = img;
-  let sx = 0, sy = 0, n = 0;
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
-    if (magenta(data[i], data[i + 1], data[i + 2])) {
-      sx += x;
-      sy += y;
-      n++;
+  const n = W * H;
+  const rot = new Int32Array(n);
+  for (let i = 0; i < n; i++) rot[i] = magenta(data[4 * i], data[4 * i + 1], data[4 * i + 2]) ? -1 : 0;
+  const manchas = [];
+  const pilha = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (rot[i] !== -1) continue;
+    const id = manchas.length + 1;
+    let topo = 0, sx = 0, sy = 0, c = 0;
+    pilha[topo++] = i;
+    rot[i] = id;
+    while (topo > 0) {
+      const p = pilha[--topo];
+      const x = p % W, y = (p - x) / W;
+      sx += x + 0.5;
+      sy += y + 0.5;
+      c++;
+      if (x > 0 && rot[p - 1] === -1) { rot[p - 1] = id; pilha[topo++] = p - 1; }
+      if (x < W - 1 && rot[p + 1] === -1) { rot[p + 1] = id; pilha[topo++] = p + 1; }
+      if (y > 0 && rot[p - W] === -1) { rot[p - W] = id; pilha[topo++] = p - W; }
+      if (y < H - 1 && rot[p + W] === -1) { rot[p + W] = id; pilha[topo++] = p + W; }
     }
+    manchas.push({ x: sx / c, y: sy / c, c });
   }
-  if (n < 16) return null;
-  const cx = sx / n, cy = sy / n;
-  const q = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
-    if (!magenta(data[i], data[i + 1], data[i + 2])) continue;
-    const k = (x > cx ? 1 : 0) + (y > cy ? 2 : 0);
-    q[k][0] += x + 0.5;
-    q[k][1] += y + 0.5;
-    q[k][2]++;
+  // Entre as 7 maiores manchas, testa cada grupo de 4: um objeto rosa na sala não pode tomar o
+  // lugar de um marcador. Ganha o grupo de tamanhos mais parecidos (ou o mais perto da posição
+  // anterior, quando há uma).
+  const cand = manchas.filter((m) => m.c >= 6).sort((a, b) => b.c - a.c).slice(0, 7);
+  let melhor = null, nota = Infinity;
+  const n4 = cand.length;
+  for (let a = 0; a < n4; a++) for (let b = a + 1; b < n4; b++) for (let c = b + 1; c < n4; c++) for (let d = c + 1; d < n4; d++) {
+    const g = [cand[a], cand[b], cand[c], cand[d]];
+    const q = formaDeTela(g, W, H);
+    if (!q) continue;
+    const tam = Math.max(...g.map((m) => m.c)) / Math.min(...g.map((m) => m.c));
+    let s = tam;
+    if (ref) s = q.reduce((t, p, i) => t + Math.hypot(p[0] - ref[i][0], p[1] - ref[i][1]), 0);
+    if (s < nota) { nota = s; melhor = q; }
   }
-  if (q.some((v) => v[2] < 4)) return null;
-  return q.map((v) => [v[0] / v[2], v[1] / v[2]]);
+  return melhor;
+}
+
+// formaDeTela devolve os 4 centros na ordem dos marcadores se formam a tela: um em cada canto,
+// tamanhos parecidos, quadrilátero convexo e grande; senão null.
+function formaDeTela(g, W, H) {
+  const cs = g.map((m) => m.c);
+  if (Math.min(...cs) < 0.25 * Math.max(...cs)) return null;
+  const cx = g.reduce((s, m) => s + m.x, 0) / 4, cy = g.reduce((s, m) => s + m.y, 0) / 4;
+  const q = [null, null, null, null];
+  for (const m of g) {
+    const k = (m.x > cx ? 1 : 0) + (m.y > cy ? 2 : 0);
+    if (q[k]) return null;
+    q[k] = [m.x, m.y];
+  }
+  const ordem = [q[0], q[1], q[3], q[2]];
+  let area = 0, sinal = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = ordem[i], b = ordem[(i + 1) % 4], c = ordem[(i + 2) % 4];
+    const cruz = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (cruz === 0 || (sinal && Math.sign(cruz) !== sinal)) return null;
+    sinal = Math.sign(cruz);
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  if (Math.abs(area) / 2 < 0.02 * W * H) return null;
+  return q;
 }
 
 function homografiaDe(o, d) {
@@ -286,15 +352,16 @@ async function rodadaSom(r) {
 }
 
 async function rodadaTela(r) {
-  fase("Procurando a tela…", "Aponte a câmera para o monitor. A gravação começa sozinha quando os quatro marcadores ficarem firmes.");
+  fase("Procurando a tela…", "Apoie o celular em algo firme (pilha de livros, copo, tripé) com a câmera para o monitor. A gravação começa sozinha quando os quatro marcadores ficarem firmes.");
   const limite = Date.now() + 110000;
   while (travado < 10) {
     if (Date.now() > limite) throw new Error("não achei os marcadores");
     if (!estado.rodada || estado.rodada.id !== r.id) throw new Error("a rodada foi cancelada no painel");
     await dormir(100);
   }
+  semMarcador = 0;
   quadros = [];
-  fase("Gravando a tela…", `${r.modo}, ${r.duracao.toFixed(1)} s. Segure firme.`);
+  fase("Gravando a tela…", `${r.modo}, ${r.duracao.toFixed(1)} s. Não mexa no celular.`);
   try {
     await api(`/api/rodada/gravando?id=${r.id}`, { method: "POST" });
     await esperar(r.id, ["fim"], (r.duracao + 60) * 1000);
@@ -310,7 +377,7 @@ async function rodadaTela(r) {
         dv.setFloat32(i * bloco, q.t - t0, true);
         new Uint8Array(buf, i * bloco + 4, LT * AT).set(q.pix);
       });
-      const params = {};
+      const params = { semMarcador };
       const s = trilha.getSettings ? trilha.getSettings() : {};
       // exposureTime vem em unidades de 100 microssegundos (Image Capture).
       if (s.exposureTime) params.exposicao = s.exposureTime / 10000;
