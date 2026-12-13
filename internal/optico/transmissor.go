@@ -104,7 +104,26 @@ type grade struct {
 	cache      map[int][]int
 }
 
-func (g *grade) Duracao() float64 { return float64(g.nq*g.voltas*g.per) / Atualizacao }
+// QuadrosTreino: no começo de cada volta, a grade inteira em cada um dos 4 níveis. O receptor
+// aprende como a câmera vê cada célula em cada nível (reflexo, cantos escuros, curva da câmera)
+// e depois lê os dados célula a célula contra essa referência.
+const QuadrosTreino = 4
+
+// NumeroTreino é o número de quadro (linha 1) do quadro de treino do nível L.
+func NumeroTreino(L int) int { return 4095 - L }
+
+func (g *grade) porVolta() int { return QuadrosTreino + g.nq }
+
+func (g *grade) Duracao() float64 { return float64(g.porVolta()*g.voltas*g.per) / Atualizacao }
+
+// SimbolosTreino: linhas 0 e 1 como num quadro comum (com o número de treino), dados todos em L.
+func SimbolosTreino(L int) []int {
+	s := SimbolosGrade(nil, NumeroTreino(L))
+	for i := 2 * Colunas; i < len(s); i++ {
+		s[i] = L
+	}
+	return s
+}
 
 // SimbolosGrade devolve os símbolos (0 a 3) de todas as células do quadro idx.
 // Linha 0: calibração (0,1,2,3 repetidos; invertida nos quadros ímpares).
@@ -136,14 +155,18 @@ func (g *grade) Aplicar(n int, dst []float32) {
 		return
 	}
 	f := n / g.per
-	if f >= g.nq*g.voltas {
+	if f >= g.porVolta()*g.voltas {
 		return
 	}
-	idx := f % g.nq
-	s, ok := g.cache[idx]
+	p := f % g.porVolta()
+	s, ok := g.cache[p]
 	if !ok {
-		s = SimbolosGrade(g.ar, idx)
-		g.cache[idx] = s
+		if p < QuadrosTreino {
+			s = SimbolosTreino(p)
+		} else {
+			s = SimbolosGrade(g.ar, p-QuadrosTreino)
+		}
+		g.cache[p] = s
 	}
 	for r := 0; r < Linhas; r++ {
 		for c := 0; c < Colunas; c++ {

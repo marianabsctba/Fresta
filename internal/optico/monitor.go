@@ -67,7 +67,7 @@ type DadosPagina struct {
 	Niveis   [4]float32 `json:"niveis"`
 	Bayer    [64]int    `json:"bayer"`
 	Base     []float32  `json:"base"`    // luminância linear do conteúdo de fundo
-	Quadros  [][]int    `json:"quadros"` // grade: símbolos de cada quadro
+	Quadros  [][]int    `json:"quadros"` // grade: treino e depois os quadros de dados, em ordem
 	Voltas   int        `json:"voltas"`
 	Bits     []int8     `json:"bits"`     // sutil
 	Simbolos []int8     `json:"simbolos"` // brilho
@@ -90,6 +90,9 @@ func Pagina(m Modo, carga []byte, sementeConteudo uint64) (DadosPagina, error) {
 	NovoConteudo("estatico", sementeConteudo).Quadro(0, d.Base)
 	switch t := tx.(type) {
 	case *grade:
+		for L := 0; L < QuadrosTreino; L++ {
+			d.Quadros = append(d.Quadros, SimbolosTreino(L))
+		}
 		for i := 0; i < t.nq; i++ {
 			d.Quadros = append(d.Quadros, SimbolosGrade(ar, i))
 		}

@@ -107,21 +107,21 @@ const tctx = tela.getContext("2d", { willReadFrequently: true });
 let cantos = null; // posição aceita dos quatro marcadores, em pixels da imagem reduzida
 let semMarcador = 0; // quadros gravados sem confirmação dos marcadores
 
-// O tempo de cada quadro vem do relógio da página: o Safari deixa mediaTime parado em câmera ao vivo.
+// O tempo de cada quadro vem do relógio da página (performance.now): o Safari deixa mediaTime e
+// outros campos parados em câmera ao vivo.
 function iniciarQuadros() {
-  const porQuadro = (agora, meta) => {
-    const ms = meta && meta.captureTime ? meta.captureTime : meta && meta.expectedDisplayTime ? meta.expectedDisplayTime : agora;
-    processar(ms / 1000);
+  const porQuadro = () => {
+    processar(performance.now() / 1000);
     agendar();
   };
   let ultimoTempo = -1;
   const agendar = () => {
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(porQuadro);
     else
-      requestAnimationFrame((agora) => {
+      requestAnimationFrame(() => {
         if (video.currentTime !== ultimoTempo) {
           ultimoTempo = video.currentTime;
-          processar(agora / 1000);
+          processar(performance.now() / 1000);
         }
         agendar();
       });

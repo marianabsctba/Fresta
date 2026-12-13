@@ -377,6 +377,13 @@ func (s *Servidor) processar(reg Registro, corpo []byte, q map[string][]string) 
 		os.WriteFile(filepath.Join(s.pasta, reg.Arquivo), corpo, 0o644)
 		qs := LerQuadros(corpo)
 		reg.Quadros = len(qs)
+		tempoParado := len(qs) > 1 && qs[len(qs)-1].T <= qs[0].T
+		if tempoParado {
+			// Navegador sem relógio de quadro: supõe 30 quadros por segundo.
+			for j := range qs {
+				qs[j].T = float64(j) / 30
+			}
+		}
 		reg.Exposicao = val("exposicao")
 		if reg.Exposicao < 1e-5 || reg.Exposicao > 0.1 {
 			reg.Exposicao = calibracao.ExposicaoSuposta
@@ -386,6 +393,9 @@ func (s *Servidor) processar(reg Registro, corpo []byte, q map[string][]string) 
 			fps = float64(n-1) / (qs[n-1].T - qs[0].T)
 		}
 		det := fmt.Sprintf("%d quadros a %.1f quadros/s, exposição %.1f ms", len(qs), fps, 1000*reg.Exposicao)
+		if tempoParado {
+			det += "; o celular não mandou o tempo dos quadros (suposto 30 por segundo)"
+		}
 		if sm := int(val("semMarcador")); sm > 0 {
 			det += fmt.Sprintf("; %d quadros sem os marcadores confirmados (celular mexeu ou perdeu a tela)", sm)
 		}

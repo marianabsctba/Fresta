@@ -97,10 +97,19 @@ type leituraGrade struct {
 	residuo float64
 	niv     [4]float64
 	vals    []float64
+	nivCol  [][4]float64 // níveis locais de cada coluna (do grupo de 4 da linha 0); nil = usar niv
+}
+
+// nivelDe devolve os níveis que valem para a célula i.
+func (lg *leituraGrade) nivelDe(i int) [4]float64 {
+	if lg.nivCol == nil {
+		return lg.niv
+	}
+	return lg.nivCol[i%Colunas]
 }
 
 func receberGrade(qs []QuadroCamera) Resultado {
-	melhor := map[int]*leituraGrade{}
+	vistos := map[int][]*leituraGrade{}
 	for _, q := range qs {
 		vals := celulas(q)
 		// Calibração pela linha 0. A paridade do quadro sai da ordem dos níveis: crescente nos
@@ -123,43 +132,108 @@ func receberGrade(qs []QuadroCamera) Resultado {
 		for c := 0; c < 4; c++ {
 			niv[nivel(c)] = soma[c] / (Colunas / 4)
 		}
+		// Níveis locais: cada grupo de 4 colunas da linha 0 tem os 4 níveis; cada coluna usa o
+		// seu grupo e metade dos vizinhos (reflexo e cantos escuros variam ao longo da tela).
+		grupos := Colunas / 4
+		porGrupo := make([][4]float64, grupos)
+		for c := 0; c < Colunas; c++ {
+			porGrupo[c/4][nivel(c)] = vals[c]
+		}
+		nivCol := make([][4]float64, Colunas)
+		for g := 0; g < grupos; g++ {
+			var s [4]float64
+			p := 0.0
+			for d := -1; d <= 1; d++ {
+				if g+d < 0 || g+d >= grupos {
+					continue
+				}
+				w := 1.0
+				if d != 0 {
+					w = 0.5
+				}
+				for k := 0; k < 4; k++ {
+					s[k] += w * porGrupo[g+d][k]
+				}
+				p += w
+			}
+			for k := 0; k < 4; k++ {
+				s[k] /= p
+			}
+			for c := 4 * g; c < 4*g+4; c++ {
+				nivCol[c] = s
+			}
+		}
+		// Resíduo: cada célula da linha 0 contra os grupos vizinhos (sem o próprio). Quadro
+		// misturado pela câmera não bate com os vizinhos.
 		res := 0.0
 		for c := 0; c < Colunas; c++ {
-			d := vals[c] - niv[nivel(c)]
+			g, s, p := c/4, 0.0, 0.0
+			for _, h := range []int{g - 1, g + 1} {
+				if h >= 0 && h < grupos {
+					s += porGrupo[h][nivel(c)]
+					p++
+				}
+			}
+			d := vals[c] - s/p
 			res += d * d
 		}
-		lg := &leituraGrade{res, niv, vals}
+		lg := &leituraGrade{res, niv, vals, nivCol}
+		localOk := true
+		for _, n := range nivCol {
+			if n[1] <= n[0] || n[2] <= n[1] || n[3] <= n[2] {
+				localOk = false
+			}
+		}
+		if !localOk {
+			lg.nivCol = nil
+		}
 		passo := (lg.niv[3] - lg.niv[0]) / 3
 		if passo < 2 || lg.niv[1] <= lg.niv[0] || lg.niv[2] <= lg.niv[1] || lg.niv[3] <= lg.niv[2] {
 			continue
 		}
-		if math.Sqrt(lg.residuo/Colunas) > 0.2*passo {
+		if math.Sqrt(lg.residuo/Colunas) > 0.5*passo {
 			continue // quadro de transição: a câmera pegou dois quadros misturados
 		}
-		// Número do quadro: média das 4 repetições de cada símbolo.
-		idx := 0
-		confiavel := true
+		// Número do quadro: média das 4 repetições de cada símbolo, cada uma na escala dos
+		// níveis da sua coluna.
+		var u [6]float64
 		for k := 0; k < 6; k++ {
-			s := 0.0
 			for rep := 0; rep < 4; rep++ {
-				s += vals[Colunas+k+6*rep]
+				i := Colunas + k + 6*rep
+				u[k] += escalaNiveis(vals[i], lg.nivelDe(i)) / 4
 			}
-			sim, conf := classificar(s/4, lg.niv)
-			if conf < 0.3 {
-				confiavel = false
-			}
-			idx = idx<<2 | sim
 		}
+		idx, confiavel := numeroQuadro(u, par)
 		if !confiavel || idx%2 != par {
 			continue
 		}
 		lg.residuo = lg.residuo / (passo * passo)
-		if a := melhor[idx]; a == nil || lg.residuo < a.residuo {
-			melhor[idx] = lg
+		vistos[idx] = append(vistos[idx], lg)
+	}
+	if vistos[0] == nil {
+		return Resultado{Etapa: "sem_sincronia"}
+	}
+	// Treino: como a câmera vê cada célula em cada nível, na escala 0 a 3 da linha de calibração.
+	var treino [][QuadrosTreino]float64
+	for L := 0; L < QuadrosTreino; L++ {
+		l := vistos[NumeroTreino(L)]
+		if l == nil {
+			treino = nil
+			break
+		}
+		u := medianaGrade(l)
+		if treino == nil {
+			treino = make([][QuadrosTreino]float64, len(u))
+		}
+		for i, v := range u {
+			treino[i][L] = v
 		}
 	}
-	if melhor[0] == nil {
-		return Resultado{Etapa: "sem_sincronia"}
+	melhor := map[int]*leituraGrade{}
+	for idx, l := range vistos {
+		if idx < NumeroTreino(QuadrosTreino-1) {
+			melhor[idx] = combinarGrade(l, treino)
+		}
 	}
 	return finalizar(func(n int) ([]byte, []float64, []bool) {
 		b := make([]byte, n)
@@ -377,4 +451,199 @@ func receberBrilho(m Modo, qs []QuadroCamera, exp float64) Resultado {
 		d, ok := suave(melhorTau, len(Barker)+k)
 		return d / ref, ok
 	}))
+}
+
+// combinarGrade junta as leituras de um mesmo quadro de dados (mediana por célula) e lê cada
+// célula contra os níveis que ela mostrou nos quadros de treino. Sem treino, corrige a
+// iluminação desigual a partir dos próprios dados (superfície suave e correção local).
+func combinarGrade(l []*leituraGrade, treino [][QuadrosTreino]float64) *leituraGrade {
+	u := medianaGrade(l)
+	if treino != nil {
+		// Cada célula é lida contra os seus próprios níveis de treino.
+		for i := range u {
+			t := treino[i]
+			if t[1]-t[0] > 0.15 && t[2]-t[1] > 0.15 && t[3]-t[2] > 0.15 {
+				u[i] = escalaNiveis(u[i], t)
+			}
+		}
+	} else {
+		corrigirIluminacao(u)
+		corrigirLocal(u)
+	}
+	return &leituraGrade{residuo: l[0].residuo, niv: [4]float64{0, 1, 2, 3}, vals: u}
+}
+
+// escalaNiveis leva x para a escala 0 a 3, por interpolação entre os níveis medidos.
+func escalaNiveis(x float64, niv [4]float64) float64 {
+	k := 0
+	for k < 2 && x > niv[k+1] {
+		k++
+	}
+	return float64(k) + (x-niv[k])/math.Max(1e-9, niv[k+1]-niv[k])
+}
+
+// corrigirIluminacao ajusta a + b·x + c·y + d·x·y + e·x² + f·y² ao erro de classificação das
+// células (x, y entre -1 e 1) e o subtrai, três vezes.
+func corrigirIluminacao(u []float64) {
+	base := func(i int) [6]float64 {
+		x := 2*(float64(i%Colunas)+0.5)/Colunas - 1
+		y := 2*(float64(i/Colunas)+0.5)/Linhas - 1
+		return [6]float64{1, x, y, x * y, x * x, y * y}
+	}
+	for it := 0; it < 3; it++ {
+		var A [6][7]float64
+		for i, v := range u {
+			s := math.Max(0, math.Min(3, math.Round(v)))
+			e := v - s
+			if math.Abs(e) > 0.45 {
+				continue // muito ambíguo para ensinar alguma coisa
+			}
+			f := base(i)
+			for r := 0; r < 6; r++ {
+				for c := 0; c < 6; c++ {
+					A[r][c] += f[r] * f[c]
+				}
+				A[r][6] += f[r] * e
+			}
+		}
+		for r := 0; r < 6; r++ {
+			A[r][r] += 1e-3 // regularização leve
+		}
+		coef, ok := resolver6(A)
+		if !ok {
+			return
+		}
+		for i := range u {
+			f := base(i)
+			for k := 0; k < 6; k++ {
+				u[i] -= coef[k] * f[k]
+			}
+		}
+	}
+}
+
+func resolver6(A [6][7]float64) ([6]float64, bool) {
+	var x [6]float64
+	for c := 0; c < 6; c++ {
+		p := c
+		for r := c + 1; r < 6; r++ {
+			if math.Abs(A[r][c]) > math.Abs(A[p][c]) {
+				p = r
+			}
+		}
+		if math.Abs(A[p][c]) < 1e-12 {
+			return x, false
+		}
+		A[c], A[p] = A[p], A[c]
+		for r := 0; r < 6; r++ {
+			if r != c {
+				f := A[r][c] / A[c][c]
+				for k := c; k < 7; k++ {
+					A[r][k] -= f * A[c][k]
+				}
+			}
+		}
+	}
+	for i := range x {
+		x[i] = A[i][6] / A[i][i]
+	}
+	return x, true
+}
+
+// corrigirLocal tira o que sobra de iluminação desigual numa escala menor (um reflexo de
+// lâmpada na tela): o erro de cada célula é estimado pela média do erro das vizinhas, com
+// peso gaussiano de raio de duas células, só com as vizinhas que já estão bem classificadas.
+func corrigirLocal(u []float64) {
+	e := make([]float64, len(u))
+	for it := 0; it < 3; it++ {
+		for i, v := range u {
+			e[i] = v - math.Max(0, math.Min(3, math.Round(v)))
+		}
+		corr := make([]float64, len(u))
+		for i := range u {
+			x, y := i%Colunas, i/Colunas
+			s, p := 0.0, 0.0
+			for dy := -3; dy <= 3; dy++ {
+				for dx := -3; dx <= 3; dx++ {
+					xx, yy := x+dx, y+dy
+					if (dx == 0 && dy == 0) || xx < 0 || yy < 0 || xx >= Colunas || yy >= Linhas {
+						continue
+					}
+					ev := e[yy*Colunas+xx]
+					if math.Abs(ev) > 0.35 {
+						continue
+					}
+					w := math.Exp(-float64(dx*dx+dy*dy) / 8)
+					s += w * ev
+					p += w
+				}
+			}
+			if p > 1.5 {
+				corr[i] = s / p
+			}
+		}
+		for i := range u {
+			u[i] -= corr[i]
+		}
+	}
+}
+
+// medianaGrade leva cada leitura para a escala dos níveis (0 a 3) pela própria linha de
+// calibração e tira a mediana por célula entre as melhores leituras: descarta quadros em que a
+// câmera pegou duas imagens misturadas (o sensor lê linha a linha).
+func medianaGrade(l []*leituraGrade) []float64 {
+	sort.Slice(l, func(i, j int) bool { return l[i].residuo < l[j].residuo })
+	usar := l[:1]
+	for _, lg := range l[1:] {
+		if lg.residuo <= 3*l[0].residuo+0.01 && len(usar) < 7 {
+			usar = append(usar, lg)
+		}
+	}
+	n := len(l[0].vals)
+	u := make([]float64, n)
+	col := make([]float64, len(usar))
+	for i := 0; i < n; i++ {
+		for k, lg := range usar {
+			col[k] = escalaNiveis(lg.vals[i], lg.nivelDe(i))
+		}
+		sort.Float64s(col)
+		m := len(col)
+		if m%2 == 1 {
+			u[i] = col[m/2]
+		} else {
+			u[i] = (col[m/2-1] + col[m/2]) / 2
+		}
+	}
+	return u
+}
+
+// numeroQuadro escolhe, entre os números possíveis com a paridade da linha 0 (dados de 0 a 255
+// e os de treino), o mais perto dos 6 símbolos lidos. A paridade vem da linha de calibração,
+// que é bem mais confiável que um símbolo isolado sob reflexo.
+func numeroQuadro(u [6]float64, par int) (int, bool) {
+	melhor, d1, d2 := -1, math.Inf(1), math.Inf(1)
+	tenta := func(n int) {
+		if n%2 != par {
+			return
+		}
+		d := 0.0
+		for k := 0; k < 6; k++ {
+			e := u[k] - float64((n>>(2*(5-k)))&3)
+			d += e * e
+		}
+		if d < d1 {
+			melhor, d1, d2 = n, d, d1
+		} else if d < d2 {
+			d2 = d
+		}
+	}
+	for n := 0; n < 256; n++ {
+		tenta(n)
+	}
+	for L := 0; L < QuadrosTreino; L++ {
+		tenta(NumeroTreino(L))
+	}
+	// Aceita se cada símbolo está, em média, a menos de meio nível e o segundo candidato fica
+	// claramente mais longe.
+	return melhor, d1 < 6*0.25 && d2-d1 > 0.5
 }

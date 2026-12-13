@@ -2,6 +2,7 @@ package optico
 
 import (
 	"bytes"
+	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -44,5 +45,39 @@ func TestFiltroDePrivacidadeNoAngulo(t *testing.T) {
 	r := Receber(m, Filmar(tx, cena), cena.Camera.Exposicao)
 	if r.Etapa == "ok" {
 		t.Fatal("a grade sutil passou pelo filtro de privacidade a 50 graus")
+	}
+}
+
+// TestGradeComReflexo imita o que o celular real mostrou: véu de reflexo (o preto vira cinza),
+// um ponto de luz forte num canto e quadros com duas imagens misturadas. Os quadros de treino
+// precisam dar conta.
+func TestGradeComReflexo(t *testing.T) {
+	carga := make([]byte, 64)
+	for i := range carga {
+		carga[i] = byte(i*37 + 11)
+	}
+	tx, _ := NovaTransmissao(Modos["grade"], carga)
+	ren := NovoRenderizador(tx, "estatico", 5, 0.7)
+	var qs []QuadroCamera
+	for j := 0; float64(j)/30 < 0.7+tx.Duracao()+0.5; j++ {
+		m := int(float64(j) / 30 * Atualizacao)
+		a, b := ren.Quadro(m), ren.Quadro(m+4)
+		pix := make([]float32, PixelsTela)
+		for i := range pix {
+			x, y := float64(i%LarguraTela), float64(i/LarguraTela)
+			l := float64(a[i])
+			if j%4 == 3 && y > 70 { // sensor linha a linha: metade de baixo já é o próximo quadro
+				l = float64(b[i])
+			}
+			v := 255 * math.Pow(l, 1/2.2)
+			v = 120 + 0.5*v                                                // véu: preto em 120, branco em 247
+			v += 70 * math.Exp(-((x-150)*(x-150)+(y-25)*(y-25))/(2*30*30)) // ponto de luz
+			pix[i] = float32(math.Min(255, v))
+		}
+		qs = append(qs, QuadroCamera{Pix: pix, L: LarguraTela, A: AlturaTela, T: float64(j) / 30})
+	}
+	r := Receber(Modos["grade"], qs, 1.0/60)
+	if r.Etapa != "ok" || !bytes.Equal(r.Carga, carga) {
+		t.Fatalf("etapa %s", r.Etapa)
 	}
 }
