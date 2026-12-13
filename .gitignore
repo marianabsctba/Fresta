@@ -1,0 +1,4 @@
+fresta.exe
+*.test.exe
+resultados/
+*.wav
