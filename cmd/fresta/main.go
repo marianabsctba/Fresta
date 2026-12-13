@@ -21,7 +21,7 @@ import (
 const ajuda = `Fresta: bancada de canais físicos de exfiltração, do ponto de vista da defesa.
 
 Uso:
-  fresta bancada  [-n 10] [-saida resultados] [-so linha_de_base,filtro_saida,...] [-sem-detector]
+  fresta bancada  [-n 10] [-canal acustico|optico|todos] [-saida resultados] [-so experimentos] [-sem-detector]
   fresta gerar    -modo rapido|robusto|ultrassom (-texto "..." | -entrada arquivo) -saida sinal.wav [-taxa 48000]
   fresta receber  -entrada gravacao.wav [-saida carga.bin]
   fresta detectar -entrada gravacao.wav
@@ -78,8 +78,9 @@ func cmdBancada(args []string) error {
 	fs := flag.NewFlagSet("bancada", flag.ExitOnError)
 	n := fs.Int("n", 10, "repetições por condição")
 	saida := fs.String("saida", "resultados", "pasta dos resultados")
-	so := fs.String("so", "", "só estes experimentos, separados por vírgula")
-	semDet := fs.Bool("sem-detector", false, "pula a avaliação do detector")
+	canal := fs.String("canal", "todos", "acustico, optico ou todos")
+	so := fs.String("so", "", "só estes experimentos, separados por vírgula (detector e opt_detector incluem os detectores)")
+	semDet := fs.Bool("sem-detector", false, "pula a avaliação dos detectores")
 	fs.Parse(args)
 
 	pedidos := map[string]bool{}
@@ -91,23 +92,65 @@ func cmdBancada(args []string) error {
 	if err := os.MkdirAll(*saida, 0o755); err != nil {
 		return err
 	}
-	inicio := time.Now()
-	ms := bancada.Rodar(bancada.Montar(*n, pedidos), progresso("ensaios do canal"))
-	var ds []bancada.Deteccao
-	if !*semDet && (len(pedidos) == 0 || pedidos["detector"]) {
-		ds = bancada.RodarDeteccao(*n, progresso("ensaios do detector"))
-	}
-	if err := bancada.EscreverCSV(filepath.Join(*saida, "ensaios.csv"), ms); err != nil {
-		return err
-	}
-	if len(ds) > 0 {
-		if err := bancada.EscreverCSVDeteccao(filepath.Join(*saida, "deteccao.csv"), ds); err != nil {
+	if *canal == "acustico" || *canal == "todos" {
+		if err := bancadaAcustica(*n, *saida, pedidos, *semDet); err != nil {
 			return err
 		}
 	}
-	rel := bancada.Relatorio(ms, ds, *n, time.Since(inicio))
-	caminho := filepath.Join(*saida, "relatorio.md")
-	if err := os.WriteFile(caminho, []byte(rel), 0o644); err != nil {
+	if *canal == "optico" || *canal == "todos" {
+		if err := bancadaOptica(*n, *saida, pedidos, *semDet); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func bancadaAcustica(n int, saida string, pedidos map[string]bool, semDet bool) error {
+	inicio := time.Now()
+	ms := bancada.Rodar(bancada.Montar(n, pedidos), progresso("som: ensaios do canal"))
+	var ds []bancada.Deteccao
+	if !semDet && (len(pedidos) == 0 || pedidos["detector"]) {
+		ds = bancada.RodarDeteccao(n, progresso("som: ensaios do detector"))
+	}
+	if len(ms) == 0 && len(ds) == 0 {
+		return nil
+	}
+	if err := bancada.EscreverCSV(filepath.Join(saida, "ensaios-acustico.csv"), ms); err != nil {
+		return err
+	}
+	if len(ds) > 0 {
+		if err := bancada.EscreverCSVDeteccao(filepath.Join(saida, "deteccao-acustico.csv"), ds); err != nil {
+			return err
+		}
+	}
+	caminho := filepath.Join(saida, "relatorio-acustico.md")
+	if err := os.WriteFile(caminho, []byte(bancada.Relatorio(ms, ds, n, time.Since(inicio))), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("relatório em", caminho)
+	return nil
+}
+
+func bancadaOptica(n int, saida string, pedidos map[string]bool, semDet bool) error {
+	inicio := time.Now()
+	ms := bancada.RodarOptico(bancada.MontarOptico(n, pedidos), progresso("tela: ensaios do canal"))
+	var ds []bancada.DeteccaoTela
+	if !semDet && (len(pedidos) == 0 || pedidos["opt_detector"]) {
+		ds = bancada.RodarDeteccaoTela(n, progresso("tela: ensaios do detector"))
+	}
+	if len(ms) == 0 && len(ds) == 0 {
+		return nil
+	}
+	if err := bancada.EscreverCSVOptico(filepath.Join(saida, "ensaios-optico.csv"), ms); err != nil {
+		return err
+	}
+	if len(ds) > 0 {
+		if err := bancada.EscreverCSVDeteccaoTela(filepath.Join(saida, "deteccao-optico.csv"), ds); err != nil {
+			return err
+		}
+	}
+	caminho := filepath.Join(saida, "relatorio-optico.md")
+	if err := os.WriteFile(caminho, []byte(bancada.RelatorioOptico(ms, ds, n, time.Since(inicio))), 0o644); err != nil {
 		return err
 	}
 	fmt.Println("relatório em", caminho)
